@@ -238,20 +238,23 @@ public static partial class Client110FestivalItemsModule
         bool showDaphne = inTown && currentAssets is not null && catalog.DaphneEnabled && daphne?.Available == true;
         if (showDaphne)
             activeEventIds = activeEventIds.Add(Client110DaphneStore.EventId);
-        // Include all verified 110CN open_event flags so EventManager::isOpenEvent unlocks
-        // all raid/legion/special channels 24x7 without open-day time restrictions.
+        // Include all verified 110CN open_event flags permitted by the active content phase so EventManager::isOpenEvent unlocks
+        // allowed raid/legion/special channels 24x7 without exposing higher-phase channels/events early.
         var endgameEvents = Client110FestivalItemsPackets.AlwaysOpenEndgameEventIds;
         var combinedEventIds = new List<ushort>(activeEventIds.Length + endgameEvents.Length + 1);
         var seenEventIds = new HashSet<ushort>();
         for (int i = 0; i < activeEventIds.Length; i++)
-            if (seenEventIds.Add(activeEventIds[i])) combinedEventIds.Add(activeEventIds[i]);
+            if (LocalContentPhaseRules.IsEventAllowed(catalog.ContentPhase, activeEventIds[i]) && seenEventIds.Add(activeEventIds[i]))
+                combinedEventIds.Add(activeEventIds[i]);
         foreach (ushort endgameEventId in endgameEvents)
-            if (seenEventIds.Add(endgameEventId)) combinedEventIds.Add(endgameEventId);
-        if (battlePassEndsAt is > 0)
+            if (LocalContentPhaseRules.IsEventAllowed(catalog.ContentPhase, endgameEventId) && seenEventIds.Add(endgameEventId))
+                combinedEventIds.Add(endgameEventId);
+        if (battlePassEndsAt is > 0 && LocalContentPhaseRules.IsEventAllowed(catalog.ContentPhase, Client110FestivalItemsPackets.BattlePassEventId))
         {
             if (seenEventIds.Add(Client110FestivalItemsPackets.BattlePassEventId))
                 combinedEventIds.Add(Client110FestivalItemsPackets.BattlePassEventId);
-            if (seenEventIds.Add(Client110AttendanceEventPackets.BattlePassCalendarEventId))
+            if (LocalContentPhaseRules.IsEventAllowed(catalog.ContentPhase, Client110AttendanceEventPackets.BattlePassCalendarEventId)
+                && seenEventIds.Add(Client110AttendanceEventPackets.BattlePassCalendarEventId))
                 combinedEventIds.Add(Client110AttendanceEventPackets.BattlePassCalendarEventId);
         }
         if (combinedEventIds.Count > 0)
@@ -268,11 +271,14 @@ public static partial class Client110FestivalItemsModule
         if (combinedEventIds.Contains(Client110DuskyEvent.Id) && character.Level >= 110)
             await SendNoticeAsync(context, 2339, packet.Sequence, Client110DuskyEventModule.Notice(character.Gameplay.Dusky2666), token);
 
-        var collectBoxBodies = BuildCollectBoxProjectionPackets(account, character, catalog, collectBoxes, now);
-        for (int i = 0; i < collectBoxBodies.Count; i++)
+        if (catalog.ContentPhase >= LocalContentPhase.Cap100)
         {
-            await SendNoticeAsync(context, Client110FestivalItemsPackets.CollectBoxNoticeOpcode, packet.Sequence,
-                collectBoxBodies[i], token);
+            var collectBoxBodies = BuildCollectBoxProjectionPackets(account, character, catalog, collectBoxes, now);
+            for (int i = 0; i < collectBoxBodies.Count; i++)
+            {
+                await SendNoticeAsync(context, Client110FestivalItemsPackets.CollectBoxNoticeOpcode, packet.Sequence,
+                    collectBoxBodies[i], token);
+            }
         }
 
         if (showSeria)
@@ -281,8 +287,8 @@ public static partial class Client110FestivalItemsModule
             await daphne!.ProjectAsync(context, packet.Sequence, character, currentAssets!, now, token);
 
         var summer = LocalMidsummer2021Rules.ReadClient110State(currentAssets, account);
-        bool lotteryEnabled = activeEventIds.Contains(Client110FestivalItemsPackets.FestivalLotteryEventId)
-            || summer != LocalMidsummer2021State.Empty;
+        bool lotteryEnabled = combinedEventIds.Contains(Client110FestivalItemsPackets.FestivalLotteryEventId)
+            || (catalog.ContentPhase >= LocalContentPhase.Cap110Basic && summer != LocalMidsummer2021State.Empty);
         if (lotteryEnabled)
         {
             await SendNoticeAsync(context, Client110FestivalItemsPackets.FestivalLotteryNoticeOpcode, packet.Sequence,
@@ -290,7 +296,7 @@ public static partial class Client110FestivalItemsModule
                     -1, summer.Chance, summer.ClaimedMask, summer.CompleteClaimed, extra0: summer.ResetCount), token);
         }
 
-        if (activeEventIds.Contains(Client110FestivalItemsPackets.CardLotteryEventId))
+        if (combinedEventIds.Contains(Client110FestivalItemsPackets.CardLotteryEventId))
         {
             await Client110CardLotteryModule.ProjectAsync(packet, context, token);
         }

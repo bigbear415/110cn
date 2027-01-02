@@ -205,12 +205,18 @@
       "eventId": 521,
       "code": "seria-special-shop",
       "name": "赛丽亚的特别商店",
-      "enabled": true
+      "enabled": false
     },
     {
       "eventId": 4171,
       "code": "decisions_unto_destiny_2",
       "name": "命运的抉择Ⅱ",
+      "enabled": true
+    },
+    {
+      "eventId": 2532,
+      "code": "festival_nolan_exchange_shop",
+      "name": "谋略家诺兰礼包兑换商店",
       "enabled": true
     }
   ],
